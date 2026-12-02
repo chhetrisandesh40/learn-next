@@ -1,0 +1,114 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../app/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  USER
+  ADMIN
+  SELLER
+}
+
+enum OrderStatus {
+  PENDING
+  PAID
+  CANCELLED
+}
+
+enum PayoutStatus {
+  PENDING
+  PAID
+}
+
+model User {
+  id        Int         @id @default(autoincrement())
+  name      String
+  email     String      @unique
+  password  String
+  role      Role        @default(USER)
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+  products  Product[]
+  orders    Order[]
+  sales     OrderItem[] @relation("SellerSales")
+  emailVerified Boolean              @default(false)
+  emailOtp      EmailOtp?
+  resetTokens   PasswordResetToken[]
+}
+
+model Product {
+  id            Int         @id @default(autoincrement())
+  name          String
+  description   String?
+  price         Int
+  stock         Int         @default(0)
+  imageUrl      String?
+  imagePublicId String?
+  createdAt     DateTime    @default(now())
+  sellerId      Int
+  seller        User        @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  orderItems    OrderItem[]
+}
+
+model Order {
+  id              Int         @id @default(autoincrement())
+  transactionUuid String      @unique        // sent to eSewa
+  status          OrderStatus @default(PENDING)
+  total           Int
+  esewaRefCode    String?                    // eSewa's transaction_code
+  createdAt       DateTime    @default(now())
+  paidAt          DateTime?
+  userId          Int
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items           OrderItem[]
+}
+
+model OrderItem {
+  id           Int          @id @default(autoincrement())
+  orderId      Int
+  order        Order        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId    Int?
+  product      Product?     @relation(fields: [productId], references: [id], onDelete: SetNull)
+  sellerId     Int
+  seller       User         @relation("SellerSales", fields: [sellerId], references: [id])
+  name         String       // snapshot at purchase time
+  price        Int          // snapshot of unit price
+  quantity     Int
+  commission   Int          // platform fee for this line
+  sellerAmount Int          // line total minus commission
+  payoutStatus PayoutStatus @default(PENDING)
+}
+
+model EmailOtp {
+  id         Int      @id @default(autoincrement())
+  userId     Int      @unique              // one active code per user
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  codeHash   String                        // we never store the code itself
+  attempts   Int      @default(0)
+  expiresAt  DateTime
+  lastSentAt DateTime @default(now())
+}
+
+model PasswordResetToken {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
+
+model RateLimit {
+  key     String   @id          // e.g. "forgot:email:ram@test.com"
+  count   Int      @default(0)
+  resetAt DateTime              // when the current window ends
+}
